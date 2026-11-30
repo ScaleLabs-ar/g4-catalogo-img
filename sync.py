@@ -22,7 +22,16 @@ BASE_IMG = "https://scalelabs-ar.github.io/g4-catalogo-img/img/"
 DIR      = os.path.dirname(os.path.abspath(__file__))
 IMGS     = os.path.join(DIR, "img")
 MARCO    = os.path.join(DIR, "marco.png")
+MARCO_NAV = os.path.join(DIR, "marco_navidad.png")
 UA       = {"User-Agent": "Mozilla/5.0"}
+
+# Productos de temporada navidena (bolsas de papel + envases de acrilico): se
+# les hornea el marco navideno en vez del 24hs. Se identifican por retailer_id =
+# variant id. Lista editable en navidad_ids.json.
+try:
+    NAVIDAD_IDS = set(json.load(open(os.path.join(DIR, "navidad_ids.json"))))
+except FileNotFoundError:
+    NAVIDAD_IDS = set()
 
 # Banda libre entre el header del marco y la pildora de arriba. Medida sobre
 # marco.png. Este marco NO tiene barra de pie —solo dos pildoras apiladas abajo
@@ -93,8 +102,8 @@ def recortar_fondo(foto, fondo, margen=0.03):
                       min(foto.width, x1 + m), min(foto.height, y1 + m)))
 
 
-def hornear(url, marco):
-    destino = os.path.join(IMGS, slug(url) + ".jpg")
+def hornear(url, marco, suffix=""):
+    destino = os.path.join(IMGS, slug(url) + suffix + ".jpg")
     if os.path.exists(destino):
         return "ya estaba"
     try:
@@ -190,6 +199,8 @@ def main():
     os.makedirs(IMGS, exist_ok=True)
     marco = Image.open(MARCO).convert("RGBA")
     assert marco.size == (LIENZO, LIENZO), f"El marco tiene que ser {LIENZO}x{LIENZO}"
+    marco_nav = Image.open(MARCO_NAV).convert("RGBA")
+    assert marco_nav.size == (LIENZO, LIENZO), f"El marco navideno tiene que ser {LIENZO}x{LIENZO}"
 
     urls = sorted(set(re.findall(rf"{TIENDA}/productos/[a-z0-9\-]+/", bajar(f"{TIENDA}/sitemap.xml"))))
     print(f"productos en el sitemap: {len(urls)}")
@@ -205,14 +216,23 @@ def main():
     print(f"fotos: {len(fotos)} | generadas: {res.count('generada')} | "
           f"ya estaban: {res.count('ya estaba')} | errores: {res.count('error')}")
 
-    disponibles = sorted(f[:-4] for f in os.listdir(IMGS) if f.endswith(".jpg"))
-    json.dump(disponibles, open(os.path.join(IMGS, "index.json"), "w"))
+    # Navidad: mismas fotos con el marco navideno, aparte, sufijo _nav.
+    fotos_nav = sorted({f["foto"] for f in filas if f["id"] in NAVIDAD_IDS})
+    res_nav = list(ThreadPoolExecutor(HILOS).map(lambda u: hornear(u, marco_nav, "_nav"), fotos_nav))
+    print(f"navidad: {len(fotos_nav)} fotos | generadas: {res_nav.count('generada')} | "
+          f"ya estaban: {res_nav.count('ya estaba')} | errores: {res_nav.count('error')}")
+
+    disponibles = set(f[:-4] for f in os.listdir(IMGS) if f.endswith(".jpg"))
+    json.dump(sorted(disponibles), open(os.path.join(IMGS, "index.json"), "w"))
 
     sin_marco = 0
     for f in filas:
         foto = f.pop("foto")
-        if slug(foto) in disponibles:
-            f["image_link"] = BASE_IMG + slug(foto) + ".jpg"
+        sg = slug(foto)
+        if f["id"] in NAVIDAD_IDS and (sg + "_nav") in disponibles:
+            f["image_link"] = BASE_IMG + sg + "_nav.jpg"
+        elif sg in disponibles:
+            f["image_link"] = BASE_IMG + sg + ".jpg"
         else:
             f["image_link"] = foto      # mejor sin marco que roto
             sin_marco += 1
