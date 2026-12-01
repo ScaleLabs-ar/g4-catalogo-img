@@ -210,11 +210,16 @@ def main():
     disponibles = sorted(f[:-4] for f in os.listdir(IMGS) if f.endswith(".jpg"))
     json.dump(disponibles, open(os.path.join(IMGS, "index.json"), "w"))
 
+    # Version de cache. Meta cachea las imagenes por URL: si el contenido de una
+    # URL cambia (mismo nombre de archivo, otro marco) Meta NO la re-baja. Subir
+    # VER fuerza una URL nueva y Meta re-descarga. GitHub Pages ignora el query y
+    # sirve el archivo igual. Al cambiar el marco (p.ej. volver al 24hs), subir VER.
+    VER = "nav"
     sin_marco = 0
     for f in filas:
         foto = f.pop("foto")
         if slug(foto) in disponibles:
-            f["image_link"] = BASE_IMG + slug(foto) + ".jpg"
+            f["image_link"] = f"{BASE_IMG}{slug(foto)}.jpg?v={VER}"
         else:
             f["image_link"] = foto      # mejor sin marco que roto
             sin_marco += 1
